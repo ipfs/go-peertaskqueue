@@ -19,6 +19,10 @@ const (
 
 type hookFunc func(p peer.ID, event peerTaskQueueEvent)
 
+type hookEntry struct {
+	fn hookFunc
+}
+
 // PeerTaskQueue is a prioritized list of tasks to be executed on peers.
 // Tasks are added to the queue, then popped off alternately between peers (roughly)
 // to execute the block with the highest priority, or otherwise the one added
@@ -30,7 +34,7 @@ type PeerTaskQueue struct {
 	pQueue                    pq.PQ
 	peerTrackers              map[peer.ID]*peertracker.PeerTracker
 	frozenPeers               map[peer.ID]struct{}
-	hooks                     []hookFunc
+	hooks                     []*hookEntry
 	ignoreFreezing            bool
 	taskMerger                peertracker.TaskMerger
 	maxOutstandingWorkPerPeer int
@@ -76,23 +80,27 @@ func MaxOutstandingWorkPerPeer(count int) Option {
 	}
 }
 
-func removeHook(hook hookFunc) Option {
+func removeHook(entry *hookEntry) Option {
 	return func(ptq *PeerTaskQueue) Option {
 		for i, testHook := range ptq.hooks {
-			if &hook == &testHook {
+			if entry == testHook {
 				ptq.hooks = append(ptq.hooks[:i], ptq.hooks[i+1:]...)
 				break
 			}
 		}
-		return addHook(hook)
+		return addHookEntry(entry)
+	}
+}
+
+func addHookEntry(entry *hookEntry) Option {
+	return func(ptq *PeerTaskQueue) Option {
+		ptq.hooks = append(ptq.hooks, entry)
+		return removeHook(entry)
 	}
 }
 
 func addHook(hook hookFunc) Option {
-	return func(ptq *PeerTaskQueue) Option {
-		ptq.hooks = append(ptq.hooks, hook)
-		return removeHook(hook)
-	}
+	return addHookEntry(&hookEntry{fn: hook})
 }
 
 // OnPeerAddedHook adds a hook function that gets called whenever the ptq adds a new peer
@@ -167,7 +175,7 @@ func (ptq *PeerTaskQueue) Options(options ...Option) Option {
 
 func (ptq *PeerTaskQueue) callHooks(to peer.ID, event peerTaskQueueEvent) {
 	for _, hook := range ptq.hooks {
-		hook(to, event)
+		hook.fn(to, event)
 	}
 }
 
