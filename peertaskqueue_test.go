@@ -347,3 +347,25 @@ func matchArrays(t *testing.T, str1, str2 []string) {
 		}
 	}
 }
+
+func TestReverseHookOptionRemovesHook(t *testing.T) {
+	addedCount := 0
+	removedCount := 0
+	ptq := New()
+	undo := ptq.Options(
+		OnPeerAddedHook(func(p peer.ID) { addedCount++ }),
+		OnPeerRemovedHook(func(p peer.ID) { removedCount++ }),
+	)
+	ptq.Options(undo)
+
+	p := testutil.GeneratePeers(1)[0]
+	ptq.PushTasks(p, peertask.Task{Topic: "t1", Priority: 1, Work: 1})
+	ptq.Remove("t1", p)
+
+	if addedCount != 0 {
+		t.Fatalf("expected reversed OnPeerAddedHook not to fire, got %d calls", addedCount)
+	}
+	if removedCount != 0 {
+		t.Fatalf("expected reversed OnPeerRemovedHook not to fire, got %d calls", removedCount)
+	}
+}
